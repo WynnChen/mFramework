@@ -429,11 +429,11 @@ abstract class Record implements ArrayAccess
 	/**
 	 * 取得全部条目。
 	 * 如果提供了分页器，只取分页器当前页对应结果，
-	 * 可以自动将分页器的所有条目数值设置为结果条数(有一个countAll()调用)
+	 * 并将分页器的总条数设置为分页前的查询结果条数。
 	 *
 	 * @param int|array|Paginator|null $paginator 分页信息，如果是array需要 [$limit, $offset]
 	 * @param array|null $order_info 排序信息数组，不提供就使用默认的。
-	 * @param string|null $sql
+	 * @param string|null $sql 自定义查询语句，不含分页器追加的 LIMIT。
 	 * @return ResultSet
 	 * @throws ConnectionException
 	 * @throws Exception
@@ -443,7 +443,10 @@ abstract class Record implements ArrayAccess
 									 ?array $order_info = null,
 									 ?string $sql = null): ResultSet
 	{
-		($paginator instanceof Paginator) and $paginator->setTotalItems(static::countAll());
+		if ($paginator instanceof Paginator) {
+			$count_sql = $sql ? 'SELECT count(*) FROM (' . $sql . ') AS mf_rows' : null;
+			$paginator->setTotalItems(static::countAll($count_sql));
+		}
 
 		$sql = $sql ?: static::ss();
 		$order_info = $order_info ?: self::getTableInfo()?->getDefaultOrderBy() ?: null;
@@ -453,17 +456,19 @@ abstract class Record implements ArrayAccess
 	}
 
 	/**
-	 * 取得总条数信息
+	 * 取得总条数，默认统计整张表。
 	 *
+	 * @param string|null $sql 自定义计数语句，例如 SELECT count(*) FROM articles WHERE published = ?
+	 * @param array|null $params 计数语句的绑定参数，支持 ? 和命名占位符。
 	 * @return int
 	 * @throws ConnectionException
 	 * @throws Exception
 	 * @throws ReflectionException
 	 */
-	static public function countAll(): int
+	static public function countAll(?string $sql = null, ?array $params = null): int
 	{
-		$sql = 'SELECT count(*) FROM ' . static::table();
-		return (int)static::selectSingleValue($sql);
+		$sql ??= 'SELECT count(*) FROM ' . static::table();
+		return (int)static::selectSingleValue($sql, $params);
 	}
 
 	/**
